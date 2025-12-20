@@ -1,0 +1,41 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+venv/
+env/
+
+# IDE
+.idea/
+*/.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local development
+*.local
+secrets.yaml
+
+# Binary Files from Vendor (Unsure of License)
+*-sdk/
+windows-examples/
+reference/decompiled/
+para*/
+
+# Local Log Files
+*.log

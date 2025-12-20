@@ -1,0 +1,97 @@
+name: Bug Report
+description: Report a bug with the DS8100 integration
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please fill out the information below to help us investigate.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what the bug is.
+      placeholder: Tell us what happened...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this issue?
+      placeholder: |
+        1. Go to '...'
+        2. Click on '...'
+        3. See error
+    validations:
+      required: true
+
+  - type: input
+    id: ha-version
+    attributes:
+      label: Home Assistant version
+      description: What version of Home Assistant are you running?
+      placeholder: "2024.12.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ha-installation
+    attributes:
+      label: Home Assistant installation type
+      options:
+        - Home Assistant OS
+        - Home Assistant Container
+        - Home Assistant Core
+        - Home Assistant Supervised
+    validations:
+      required: true
+
+  - type: input
+    id: integration-version
+    attributes:
+      label: Integration version
+      description: What version of this integration are you using?
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: scanner-firmware
+    attributes:
+      label: Scanner firmware version
+      description: If known, what firmware version is your scanner running?
+      placeholder: "Unknown"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: |
+        Please paste any relevant log output. Enable debug logging first:
+        ```yaml
+        logger:
+          logs:
+            custom_components.ds8100: debug
+        ```
+      render: shell
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have enabled debug logging and included relevant logs
+        - label: I have searched existing issues to ensure this is not a duplicate
+        - label: I am using the latest version of the integration

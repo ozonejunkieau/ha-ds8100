@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/ozonejunkieau/ha-ds8100/blob/main/custom_components/ds8100/README.md
+    about: Check the documentation before opening an issue
