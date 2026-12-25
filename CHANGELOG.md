@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-25
 
 ### Added
 
@@ -37,7 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Barcodes starting with text such as `$`, `%` or `OK` were silently dropped
 - Settings entities now show as unavailable as soon as the scanner disconnects
 - Connection tasks could hold up Home Assistant startup and shutdown
-
 - Large barcodes (e.g. big QR codes) no longer arrive as several separate scans
 - Scans over 255 characters no longer make the Last Scan sensor `unknown`; the
   state is shortened and the event carries the full data
