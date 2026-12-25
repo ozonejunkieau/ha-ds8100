@@ -5,6 +5,7 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 
 from .const import ID_PREFIX_OPTIONS, SCAN_MODE_OPTIONS, SLEEP_TIME_OPTIONS
 from .coordinator import DS8100ConfigEntry, DS8100Coordinator
@@ -65,10 +66,30 @@ class DS8100SleepTimeSelect(DS8100Select):
         await self._coordinator.set_sleep_time(option)
 
 
-class DS8100ScanModeSelect(DS8100Select):
+class DS8100RestoredSelect(DS8100Select, RestoreEntity):
+    """Base class for settings the scanner can't report.
+
+    The value is saved separately from the state, because the state is
+    "unavailable" if Home Assistant stops while the scanner is asleep.
+    """
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        """Return the option to save."""
+        return RestoredExtraData({"option": self._attr_current_option})
+
+    async def _async_get_saved_option(self) -> str | None:
+        """Return the option saved before the last restart."""
+        if (extra := await self.async_get_last_extra_data()) is None:
+            return None
+        option = extra.as_dict().get("option")
+        return option if option in self.options else None
+
+
+class DS8100ScanModeSelect(DS8100RestoredSelect):
     """Select entity for reading barcodes only, RFID only, or both.
 
-    The scanner can't report this setting, so it is unknown until set here.
+    The scanner can't report this setting, so the last known value is restored.
     """
 
     _attr_options = list(SCAN_MODE_OPTIONS)
@@ -86,16 +107,20 @@ class DS8100ScanModeSelect(DS8100Select):
         self.async_on_remove(
             self._coordinator.register_scan_mode_callback(self._on_update)
         )
+        if not self._coordinator.scan_mode and (
+            option := await self._async_get_saved_option()
+        ):
+            self._coordinator.update_scan_mode(option)
 
     async def async_select_option(self, option: str) -> None:
         """Change the scan mode setting."""
         await self._coordinator.set_scan_mode(option)
 
 
-class DS8100IdPrefixSelect(DS8100Select):
+class DS8100IdPrefixSelect(DS8100RestoredSelect):
     """Select entity for the UID:/COD: prefixes on scanned data.
 
-    The scanner can't report this setting, so it is unknown until set here.
+    The scanner can't report this setting, so the last known value is restored.
     """
 
     _attr_options = list(ID_PREFIX_OPTIONS)
@@ -113,6 +138,10 @@ class DS8100IdPrefixSelect(DS8100Select):
         self.async_on_remove(
             self._coordinator.register_id_prefix_callback(self._on_update)
         )
+        if not self._coordinator.id_prefix and (
+            option := await self._async_get_saved_option()
+        ):
+            self._coordinator.update_id_prefix(option)
 
     async def async_select_option(self, option: str) -> None:
         """Change the ID prefix setting."""

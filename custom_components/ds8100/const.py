@@ -63,9 +63,11 @@ CMD_DATA_ENABLE_SUFFIX = "$DATA#1"
 CMD_DATA_ENABLE_PREFIX = "$DATA#2"
 
 # ID Prefix options
+ID_PREFIX_DISABLED = "Disabled"
+ID_PREFIX_ENABLED = "Enabled (UID:/COD:)"
 ID_PREFIX_OPTIONS = {
-    "Disabled": CMD_ID_PREFIX_DISABLE,
-    "Enabled (UID:/COD:)": CMD_ID_PREFIX_ENABLE,
+    ID_PREFIX_DISABLED: CMD_ID_PREFIX_DISABLE,
+    ID_PREFIX_ENABLED: CMD_ID_PREFIX_ENABLE,
 }
 
 # Sleep time options: (display_name, command, response_value)
@@ -139,3 +141,4 @@ SERVICE_BEEP = "beep"
 SERVICE_SEND_COMMAND = "send_command"
 ATTR_PATTERN = "pattern"
 ATTR_COMMAND = "command"
+ATTR_FRAMED = "framed"

@@ -26,7 +26,11 @@ from .const import (
     DOMAIN,
     ETX,
     HEARTBEAT_BYTE,
+    ID_PREFIX_DISABLED,
+    ID_PREFIX_ENABLED,
     ID_PREFIX_OPTIONS,
+    PREFIX_BARCODE,
+    PREFIX_NFC,
     SCAN_MODE_OPTIONS,
     SERVICE_UUID_ALT,
     SERVICE_UUID_PRIMARY,
@@ -104,6 +108,7 @@ class DS8100Coordinator:
         self._client: BleakClient | None = None
         self._notify_char: str | None = None
         self._write_char: str | None = None
+        self._write_with_response = False
         self._connected = False
         self._scan_callbacks: list[Callable[[str], None]] = []
         self._connection_callbacks: list[Callable[[], None]] = []
@@ -216,8 +221,8 @@ class DS8100Coordinator:
         self._last_heartbeat = time.monotonic()
         if self._heartbeat_check_task and not self._heartbeat_check_task.done():
             return
-        self._heartbeat_check_task = self.hass.async_create_task(
-            self._heartbeat_monitor_loop()
+        self._heartbeat_check_task = self.hass.async_create_background_task(
+            self._heartbeat_monitor_loop(), f"ds8100 heartbeat {self.address}"
         )
 
     def _stop_heartbeat_monitor(self) -> None:
@@ -232,8 +237,8 @@ class DS8100Coordinator:
         """Start the battery polling task."""
         if self._polling_task and not self._polling_task.done():
             return
-        self._polling_task = self.hass.async_create_task(
-            self._polling_loop()
+        self._polling_task = self.hass.async_create_background_task(
+            self._polling_loop(), f"ds8100 battery poll {self.address}"
         )
 
     def _stop_polling(self) -> None:
@@ -324,8 +329,8 @@ class DS8100Coordinator:
         if self._reconnect_task and not self._reconnect_task.done():
             return  # Already scheduled
 
-        self._reconnect_task = self.hass.async_create_task(
-            self._async_connect(delay)
+        self._reconnect_task = self.hass.async_create_background_task(
+            self._async_connect(delay), f"ds8100 connect {self.address}"
         )
 
     def _schedule_reconnect(self) -> None:
@@ -386,7 +391,9 @@ class DS8100Coordinator:
                 cb()
 
             # Request device status after connection
-            self.hass.async_create_task(self._request_device_status())
+            self.hass.async_create_background_task(
+                self._request_device_status(), f"ds8100 status {self.address}"
+            )
 
             return True
 
@@ -409,6 +416,7 @@ class DS8100Coordinator:
                         _LOGGER.debug("Found notify characteristic: %s", char.uuid)
                     if "write" in char.properties or "write-without-response" in char.properties:
                         self._write_char = char.uuid
+                        self._write_with_response = "write" in char.properties
                         _LOGGER.debug("Found write characteristic: %s", char.uuid)
 
     def _on_disconnect(self, client: BleakClient) -> None:
@@ -502,10 +510,37 @@ class DS8100Coordinator:
                     _LOGGER.debug("Filtered command response: %s", decoded)
                 else:
                     _LOGGER.debug("Scanned data: %s", decoded)
+                    self._note_id_prefix(decoded)
                     for cb in self._scan_callbacks:
                         cb(decoded)
         except Exception as err:
             _LOGGER.error("Error parsing response: %s", err)
+
+    @callback
+    def _note_id_prefix(self, scan: str) -> None:
+        """Learn the ID prefix setting, which can't be queried, from a scan."""
+        if time.monotonic() <= self._command_reply_deadline:
+            return  # Might be an unrecognised command reply
+        has_prefix = scan.startswith((PREFIX_BARCODE, PREFIX_NFC))
+        self.update_id_prefix(ID_PREFIX_ENABLED if has_prefix else ID_PREFIX_DISABLED)
+
+    @callback
+    def update_id_prefix(self, option: str) -> None:
+        """Record the ID prefix setting and tell listeners if it changed."""
+        if option == self._id_prefix:
+            return
+        self._id_prefix = option
+        for cb in self._id_prefix_callbacks:
+            cb(option)
+
+    @callback
+    def update_scan_mode(self, option: str) -> None:
+        """Record the scan mode and tell listeners if it changed."""
+        if option == self._scan_mode:
+            return
+        self._scan_mode = option
+        for cb in self._scan_mode_callbacks:
+            cb(option)
 
     def _is_battery_response(self, data: str) -> bool:
         """Check if the response is a battery level response."""
@@ -624,9 +659,7 @@ class DS8100Coordinator:
         """
         command, _ = SCAN_MODE_OPTIONS[option]
         await self.send_command(command, expect_reply=True)
-        self._scan_mode = option
-        for cb in self._scan_mode_callbacks:
-            cb(option)
+        self.update_scan_mode(option)
 
     async def set_id_prefix(self, option: str) -> None:
         """Set the UID:/COD: prefix mode to one of ID_PREFIX_OPTIONS.
@@ -635,23 +668,24 @@ class DS8100Coordinator:
         is tracked locally after setting.
         """
         await self.send_command(ID_PREFIX_OPTIONS[option], expect_reply=True)
-        self._id_prefix = option
-        for cb in self._id_prefix_callbacks:
-            cb(option)
+        self.update_id_prefix(option)
 
-    async def send_raw_command(self, command: str) -> None:
+    async def send_raw_command(self, command: str, *, framed: bool = True) -> None:
         """Send a raw command string, for testing undocumented commands."""
-        await self.send_command(command, expect_reply=True)
+        await self.send_command(command, expect_reply=True, framed=framed)
 
     async def send_beep(self, pattern: str = "1_high_short") -> None:
         """Play one of BEEP_PATTERNS."""
         await self.send_command(CMD_BEEP_PREFIX + chr(BEEP_PATTERNS[pattern]))
 
-    async def send_command(self, command: str, *, expect_reply: bool = False) -> None:
+    async def send_command(
+        self, command: str, *, expect_reply: bool = False, framed: bool = True
+    ) -> None:
         """Send a command to the scanner.
 
         Args:
             command: The command string, without packet framing.
+            framed: Add the packet framing. Netum's iOS app sends plain text.
             expect_reply: The scanner may answer with text that should not be
                 reported as a scan.
 
@@ -663,12 +697,14 @@ class DS8100Coordinator:
                 translation_domain=DOMAIN, translation_key="not_connected"
             )
 
-        packet = package_command(command)
+        packet = package_command(command) if framed else command.encode()
         _LOGGER.debug("Sending command %s: %s", command, packet.hex())
         if expect_reply:
             self._command_reply_deadline = time.monotonic() + COMMAND_REPLY_WINDOW
         try:
-            await self._client.write_gatt_char(self._write_char, packet, response=False)
+            await self._client.write_gatt_char(
+                self._write_char, packet, response=self._write_with_response
+            )
         except BleakError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

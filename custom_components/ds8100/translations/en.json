@@ -74,6 +74,29 @@
       "id_prefix": {
         "name": "ID prefix"
       }
+    },
+    "event": {
+      "scan": {
+        "name": "Scan",
+        "state_attributes": {
+          "event_type": {
+            "name": "Type",
+            "state": {
+              "barcode": "Barcode",
+              "nfc": "NFC",
+              "unknown": "Unknown"
+            }
+          },
+          "data": {
+            "name": "Data"
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      }
     }
   },
   "services": {
@@ -102,6 +125,10 @@
         "command": {
           "name": "Command",
           "description": "The command string. Framing and checksum are added automatically."
+        },
+        "framed": {
+          "name": "Add framing",
+          "description": "Wrap the command in the scanner's packet format. Turn off to send plain text, as Netum's iOS app does."
         }
       }
     }
@@ -151,6 +178,12 @@
     },
     "entry_not_loaded": {
       "message": "The DS8100 scanner is not set up or is disabled."
+    }
+  },
+  "issues": {
+    "tag_events_need_prefix": {
+      "title": "{name}: NFC tag events need the ID prefix setting",
+      "description": "Tag events are enabled for {name}, but the scanner is not adding `UID:`/`COD:` prefixes to its scans, so NFC tags can't be recognised and no tag events are sent.\n\nTo fix this, wake the scanner and set its **ID prefix** entity to *Enabled (UID:/COD:)*. Or turn off tag events in the integration's options.\n\nThis notice clears itself once a prefixed scan arrives or the setting is changed."
     }
   }
 }

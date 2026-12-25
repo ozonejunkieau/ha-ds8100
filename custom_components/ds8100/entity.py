@@ -15,6 +15,10 @@ class DS8100Entity(Entity):
     _attr_has_entity_name = True
     _attr_should_poll = False
 
+    # The scanner sleeps after a few minutes. Entities that report the last
+    # known value stay available while it does.
+    _available_while_disconnected = False
+
     def __init__(
         self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry, key: str
     ) -> None:
@@ -40,5 +44,5 @@ class DS8100Entity(Entity):
 
     @property
     def available(self) -> bool:
-        """Return if the scanner is connected."""
-        return self._coordinator.connected
+        """Return if the entity can be used."""
+        return self._available_while_disconnected or self._coordinator.connected

@@ -51,3 +51,7 @@ send_command:
       example: "%RFIDMD#2"
       selector:
         text:
+    framed:
+      default: true
+      selector:
+        boolean:

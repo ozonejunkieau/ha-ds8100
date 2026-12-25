@@ -6,8 +6,8 @@ from datetime import datetime
 
 from homeassistant.components import tag
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
-    SensorEntity,
     SensorStateClass,
 )
 from homeassistant.const import (
@@ -50,8 +50,10 @@ async def async_setup_entry(
     ])
 
 
-class DS8100ScannerSensor(DS8100Entity, SensorEntity):
+class DS8100ScannerSensor(DS8100Entity, RestoreSensor):
     """Sensor entity for DS8100 scanner last scan."""
+
+    _available_while_disconnected = True
 
     def __init__(
         self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry
@@ -60,8 +62,14 @@ class DS8100ScannerSensor(DS8100Entity, SensorEntity):
         super().__init__(coordinator, entry, "last_scan")
 
     async def async_added_to_hass(self) -> None:
-        """Subscribe to scans."""
+        """Restore the last scan and subscribe to new ones."""
         await super().async_added_to_hass()
+        if last := await self.async_get_last_sensor_data():
+            self._attr_native_value = last.native_value
+        if (state := await self.async_get_last_state()) and (
+            truncated := state.attributes.get("truncated")
+        ) is not None:
+            self._attr_extra_state_attributes = {"truncated": truncated}
         self.async_on_remove(self._coordinator.register_scan_callback(self._on_scan))
 
     def _decode_scan_data(self, data: str) -> tuple[str, str | None]:
@@ -132,14 +140,20 @@ class DS8100ScannerSensor(DS8100Entity, SensorEntity):
             _LOGGER.warning("Failed to fire HA tag event for %s: %s", tag_id, err)
 
 
-class DS8100BatterySensor(DS8100Entity, SensorEntity):
+class DS8100BatterySensor(DS8100Entity, RestoreSensor):
     """Base class for battery sensors."""
+
+    _available_while_disconnected = True
 
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     async def async_added_to_hass(self) -> None:
-        """Subscribe to battery updates."""
+        """Restore the last value and subscribe to battery updates."""
         await super().async_added_to_hass()
+        if info := self._coordinator.battery_info:
+            self._attr_native_value = self._value(info)
+        elif last := await self.async_get_last_sensor_data():
+            self._attr_native_value = last.native_value
         self.async_on_remove(
             self._coordinator.register_battery_callback(self._on_battery_update)
         )
@@ -147,7 +161,13 @@ class DS8100BatterySensor(DS8100Entity, SensorEntity):
     @callback
     def _on_battery_update(self, battery_info: BatteryInfo) -> None:
         """Handle battery update."""
+        self._attr_native_value = self._value(battery_info)
         self.async_write_ha_state()
+
+    @staticmethod
+    def _value(info: BatteryInfo) -> float:
+        """Return this sensor's value from the battery info."""
+        raise NotImplementedError
 
 
 class DS8100BatteryPercentageSensor(DS8100BatterySensor):
@@ -162,11 +182,10 @@ class DS8100BatteryPercentageSensor(DS8100BatterySensor):
         """Initialize the sensor."""
         super().__init__(coordinator, entry, "battery")
 
-    @property
-    def native_value(self) -> int | None:
+    @staticmethod
+    def _value(info: BatteryInfo) -> float:
         """Return the battery percentage."""
-        info = self._coordinator.battery_info
-        return info.percentage if info else None
+        return info.percentage
 
 
 class DS8100BatteryVoltageSensor(DS8100BatterySensor):
@@ -181,8 +200,7 @@ class DS8100BatteryVoltageSensor(DS8100BatterySensor):
         """Initialize the sensor."""
         super().__init__(coordinator, entry, "battery_voltage")
 
-    @property
-    def native_value(self) -> float | None:
+    @staticmethod
+    def _value(info: BatteryInfo) -> float:
         """Return the battery voltage."""
-        info = self._coordinator.battery_info
-        return info.voltage if info else None
+        return info.voltage

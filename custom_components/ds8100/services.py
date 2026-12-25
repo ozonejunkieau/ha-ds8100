@@ -11,6 +11,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 
 from .const import (
     ATTR_COMMAND,
+    ATTR_FRAMED,
     ATTR_PATTERN,
     BEEP_PATTERNS,
     DOMAIN,
@@ -33,6 +34,7 @@ SERVICE_SEND_COMMAND_SCHEMA = vol.Schema(
         vol.Required(ATTR_COMMAND): vol.All(
             cv.string, vol.Length(min=1, max=MAX_COMMAND_LENGTH)
         ),
+        vol.Optional(ATTR_FRAMED, default=True): cv.boolean,
     }
 )
 
@@ -65,7 +67,9 @@ async def _async_handle_beep(call: ServiceCall) -> None:
 
 async def _async_handle_send_command(call: ServiceCall) -> None:
     """Handle the send_command action."""
-    await _async_get_coordinator(call).send_raw_command(call.data[ATTR_COMMAND])
+    await _async_get_coordinator(call).send_raw_command(
+        call.data[ATTR_COMMAND], framed=call.data[ATTR_FRAMED]
+    )
 
 
 @callback

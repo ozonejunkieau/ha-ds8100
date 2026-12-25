@@ -68,6 +68,15 @@ Open an issue describing:
 
 4. View logs in Settings → System → Logs
 
+### Automated Tests
+
+These use a fake scanner, so no hardware is needed. In a Python 3.14 virtual environment:
+
+```bash
+tests/install_requirements.sh
+python -m pytest
+```
+
 ### Code Style
 
 - Follow existing code patterns

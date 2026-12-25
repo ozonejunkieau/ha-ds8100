@@ -59,6 +59,8 @@ Commands are sent as packaged bytes with the following structure (identical for 
 | CHECKSUM | 2 bytes | 16-bit weighted checksum (big-endian) |
 | ETX | `0x03` | End byte |
 
+**Note**: Netum's C# and iOS code writes commands with response. The iOS app also sends them as plain text, without this packet format.
+
 ## Checksum Algorithm
 
 The checksum uses a weighted sum algorithm:
@@ -141,6 +143,7 @@ def package_command(cmd_string: str) -> bytes:
 | Medium Volume | `$BUZZ#2` | Medium beep |
 | Low Volume | `$BUZZ#3` | Quiet beep |
 | Custom Beep | `$BUZZ#Bn` | Beep pattern (n = chr(0x30 + value)) |
+| Custom Tone | `$BUZZ#BK{time}{type}{freq}` | time = hex((ms + 10) / 10); type = 0 beep and vibrate, 1 beep, 2 vibrate; freq = hex((Hz - 100) / 20) |
 | Vibration | `$MOTO#0` / `$MOTO#1` | Off / on, or on / off (see note) |
 
 **Note**: Netum's own sources disagree on vibration. The Android and C# SDKs use `0` = off, `1` = on; the iOS SDK and the vendor command list use the opposite. Not yet confirmed on a device.

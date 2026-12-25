@@ -42,11 +42,14 @@ A Home Assistant custom component for integrating the Netum DS8100 BLE Barcode/N
        ├── brand/
        ├── translations/
        ├── __init__.py
+       ├── binary_sensor.py
        ├── config_flow.py
        ├── const.py
        ├── coordinator.py
        ├── entity.py
+       ├── event.py
        ├── icons.json
+       ├── issues.py
        ├── manifest.json
        ├── select.py
        ├── sensor.py
@@ -98,7 +101,9 @@ The **Scan mode** entity selects what the scanner reads: `Barcode Only`, `RFID O
 
 The **ID prefix** entity makes the scanner add `UID:` to NFC scans and `COD:` to barcodes. The integration needs these prefixes to tell the two apart, so enable this before using either configuration option above.
 
-The scanner can't report its scan mode or ID prefix setting, so both entities show `unknown` after a restart until you set them.
+The scanner can't report these two settings, so the integration remembers the last value you set. It also corrects the ID prefix entity from what it sees in each scan.
+
+If tag events are enabled but the scanner sends no prefixes, a notice appears under **Settings → Repairs**.
 
 ## Entities
 
@@ -106,9 +111,13 @@ The scanner can't report its scan mode or ID prefix setting, so both entities sh
 
 | Entity | Type | Description |
 |--------|------|-------------|
+| **Scan** | Event | Fires on every scan, including repeats of the same code. The `data` attribute has the full text; `event_type` is `barcode`, `nfc`, or `unknown` when [ID Prefix](#id-prefix) is off |
+| **Connected** | Binary sensor | Whether the scanner is awake and connected |
 | **Last Scan** | Sensor | The last scanned barcode or NFC UID. Limited to 255 characters by Home Assistant; the `truncated` attribute shows when it was shortened. Use the `ds8100_barcode_scanned` event for the full data |
 | **Battery** | Sensor | Battery percentage (0-100%) |
 | **Battery Voltage** | Sensor | Battery voltage in volts |
+
+Last Scan and the battery sensors keep their last value while the scanner sleeps and after a restart. Settings and actions only work while it is connected.
 
 ### Configuration
 
@@ -170,6 +179,7 @@ Send a raw command string to the scanner, for testing. Framing and checksum are 
 |-----------|----------|-------------|
 | `device_id` | Yes | The DS8100 device to send to |
 | `command` | Yes | The command, e.g. `%RFIDMD#2` |
+| `framed` | No | Wrap the command in the packet format (default: `true`). Turn off to send plain text |
 
 > **Caution**: some commands change the scanner's connection mode or reset it to factory settings.
 
@@ -189,6 +199,8 @@ Fired when a barcode or NFC tag is scanned.
 | `data` | Scanned data (barcode content or NFC UID) |
 | `timestamp` | ISO 8601 timestamp |
 | `scan_type` | (Optional) `NFC`, `Barcode`, or `Unknown` - only present if "Decode scan prefixes" is enabled |
+
+For most automations the **Scan** event entity is easier to use, as you can pick it in the automation editor.
 
 **Example automation:**
 
@@ -282,6 +294,14 @@ logger:
 The scanner sends long barcodes as several Bluetooth notifications with no end marker, so the integration joins everything received until there is a 0.25 second pause. If a barcode is still split, enable debug logging and open an issue with the `Received ... bytes` lines, including their timestamps.
 
 Because of this, uploading stored scans in bulk (`%#TXMEM`) may join several barcodes into one scan.
+
+### Beep does nothing
+
+The beep command comes from Netum's Android SDK, but hasn't been confirmed on a DS8100. Try these with `ds8100.send_command`:
+
+1. `$BUZZ#1` (high volume), in case the beeper is muted, then `$BUZZ#B0`
+2. `$BUZZ#B0` with **Add framing** turned off
+3. `$BUZZ#BK15082`, Netum's other beep command: about 0.2 seconds at 2700 Hz
 
 ### Battery not updating
 

@@ -9,13 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Scan Mode and ID Prefix configuration entities
+- Scan event entity, which fires on every scan including repeats
+- Connected binary sensor
+- Repair notice when tag events are enabled but the scanner sends no ID prefix
+- `framed` option on `ds8100.send_command`
+- Automated tests
+- Scan Mode and ID Prefix configuration entities, remembered across restarts
 - `ds8100.send_command` action
 - Integration icon
 
 ### Changed
 
 - Requires Home Assistant 2025.3 or later
+- Last Scan and battery sensors keep their value while the scanner sleeps
+- Commands are written with response where supported, as Netum's software does
 - Actions and settings raise an error when the scanner is not connected
 - Home Assistant tag events use the scanner's device ID instead of its Bluetooth
   address
@@ -26,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening the integration options failed on Home Assistant 2025.12 and later
 - Form labels, action descriptions and other text were missing
 - Barcodes starting with text such as `$`, `%` or `OK` were silently dropped
-- Entities now show as unavailable as soon as the scanner disconnects
+- Settings entities now show as unavailable as soon as the scanner disconnects
+- Connection tasks could hold up Home Assistant startup and shutdown
 
 - Large barcodes (e.g. big QR codes) no longer arrive as several separate scans
 - Scans over 255 characters no longer make the Last Scan sensor `unknown`; the
