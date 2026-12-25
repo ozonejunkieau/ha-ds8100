@@ -97,6 +97,11 @@
       "connected": {
         "name": "Connected"
       }
+    },
+    "switch": {
+      "vibration": {
+        "name": "Vibration"
+      }
     }
   },
   "services": {

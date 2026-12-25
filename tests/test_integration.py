@@ -130,6 +130,15 @@ async def test_actions(hass, scanner):
         )
 
 
+async def test_vibration(hass, scanner):
+    entity = {"entity_id": f"switch.{NAME}_vibration"}
+    assert state(hass, "switch", "vibration").state == "unknown"
+    for action, command in (("turn_on", b"$MOTO#1"), ("turn_off", b"$MOTO#0")):
+        await hass.services.async_call("switch", action, entity, blocking=True)
+        assert scanner.client.write_gatt_char.call_args.args[1][3:-3] == command
+        assert state(hass, "switch", "vibration").state == action.removeprefix("turn_")
+
+
 async def test_scan_resembling_reply_is_kept(hass, scanner):
     await receive(scanner, b"OK-1234")
     assert scanner.events[0].data["data"] == "OK-1234"
@@ -188,6 +197,7 @@ def saved_states(hass):
             sensor("last_scan", "old", {"truncated": False}),
             select("scan_mode", "Both"),
             select("id_prefix", ENABLED),
+            (State(f"switch.{NAME}_vibration", "unavailable"), {"is_on": False}),
         ],
     )
 
@@ -197,3 +207,4 @@ async def test_values_are_restored(hass, saved_states, scanner):
     assert state(hass, "sensor", "last_scan").state == "old"
     assert state(hass, "select", "scan_mode").state == "Both"
     assert state(hass, "select", "id_prefix").state == ENABLED
+    assert state(hass, "switch", "vibration").state == "off"

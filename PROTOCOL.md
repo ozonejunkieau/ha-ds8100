@@ -144,9 +144,10 @@ def package_command(cmd_string: str) -> bytes:
 | Low Volume | `$BUZZ#3` | Quiet beep |
 | Custom Beep | `$BUZZ#Bn` | Beep pattern (n = chr(0x30 + value)) |
 | Custom Tone | `$BUZZ#BK{time}{type}{freq}` | time = hex((ms + 10) / 10); type = 0 beep and vibrate, 1 beep, 2 vibrate; freq = hex((Hz - 100) / 20) |
-| Vibration | `$MOTO#0` / `$MOTO#1` | Off / on, or on / off (see note) |
+| Vibration Off | `$MOTO#0` | Disable vibration motor |
+| Vibration On | `$MOTO#1` | Enable vibration motor (confirmed on a device) |
 
-**Note**: Netum's own sources disagree on vibration. The Android and C# SDKs use `0` = off, `1` = on; the iOS SDK and the vendor command list use the opposite. Not yet confirmed on a device.
+**Note**: Netum's iOS SDK and command list have the two vibration commands the wrong way round.
 
 ### Custom Beep Patterns
 

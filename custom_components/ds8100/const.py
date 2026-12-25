@@ -53,6 +53,10 @@ SCAN_MODE_OPTIONS = {
     "Both": (CMD_RFID_MODE_BOTH, ScanMode.BOTH),
 }
 
+# Vibration motor commands
+CMD_VIBRATION_OFF = "$MOTO#0"
+CMD_VIBRATION_ON = "$MOTO#1"
+
 # ID Prefix commands (UID:/COD: prefix for distinguishing RFID vs barcode)
 CMD_ID_PREFIX_DISABLE = "%RFIDFMT#HI0"
 CMD_ID_PREFIX_ENABLE = "%RFIDFMT#HI1"

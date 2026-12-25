@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Scan event entity, which fires on every scan including repeats
 - Connected binary sensor
+- Vibration switch
 - Repair notice when tag events are enabled but the scanner sends no ID prefix
 - `framed` option on `ds8100.send_command`
 - Automated tests, validation and release checks

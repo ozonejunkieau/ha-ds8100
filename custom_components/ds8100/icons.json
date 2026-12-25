@@ -20,6 +20,14 @@
       "scan": {
         "default": "mdi:barcode-scan"
       }
+    },
+    "switch": {
+      "vibration": {
+        "default": "mdi:vibrate",
+        "state": {
+          "off": "mdi:vibrate-off"
+        }
+      }
     }
   },
   "services": {

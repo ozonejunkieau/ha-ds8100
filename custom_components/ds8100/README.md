@@ -54,7 +54,8 @@ A Home Assistant custom component for integrating the Netum DS8100 BLE Barcode/N
        ├── select.py
        ├── sensor.py
        ├── services.py
-       └── services.yaml
+       ├── services.yaml
+       └── switch.py
    ```
 2. Restart Home Assistant
 
@@ -126,6 +127,7 @@ Last Scan and the battery sensors keep their last value while the scanner sleeps
 | **Sleep Time** | Select | Device auto-sleep timeout setting |
 | **Scan Mode** | Select | Read barcodes, RFID tags, or both |
 | **ID Prefix** | Select | Add `UID:`/`COD:` prefixes to scanned data |
+| **Vibration** | Switch | Turn the vibration motor on or off. Shows `unknown` until first set, as the scanner can't report it |
 
 ## Actions
 
