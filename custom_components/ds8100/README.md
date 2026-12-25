@@ -297,14 +297,6 @@ The scanner sends long barcodes as several Bluetooth notifications with no end m
 
 Because of this, uploading stored scans in bulk (`%#TXMEM`) may join several barcodes into one scan.
 
-### Beep does nothing
-
-The beep command comes from Netum's Android SDK, but hasn't been confirmed on a DS8100. Try these with `ds8100.send_command`:
-
-1. `$BUZZ#1` (high volume), in case the beeper is muted, then `$BUZZ#B0`
-2. `$BUZZ#B0` with **Add framing** turned off
-3. `$BUZZ#BK15082`, Netum's other beep command: about 0.2 seconds at 2700 Hz
-
 ### Battery not updating
 
 Battery is polled every 60 seconds. Initial reading is taken on connection.
