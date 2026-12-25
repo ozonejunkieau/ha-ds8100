@@ -14,15 +14,20 @@ from bleak_retry_connector import establish_connection
 
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
     BEEP_PATTERNS,
     CMD_BEEP_PREFIX,
     CMD_GET_BATTERY,
     CMD_GET_SLEEP_TIME,
+    DOMAIN,
     ETX,
     HEARTBEAT_BYTE,
+    ID_PREFIX_OPTIONS,
+    SCAN_MODE_OPTIONS,
     SERVICE_UUID_ALT,
     SERVICE_UUID_PRIMARY,
     SLEEP_TIME_OPTIONS,
@@ -33,10 +38,21 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+type DS8100ConfigEntry = ConfigEntry[DS8100Coordinator]
+
 RECONNECT_DELAY = 5.0  # seconds to wait before reconnecting
 BATTERY_POLL_INTERVAL = 60.0  # seconds between battery polls (keep-alive)
 HEARTBEAT_TIMEOUT = 90.0  # seconds without data before assuming disconnect
 HEARTBEAT_CHECK_INTERVAL = 30.0  # how often to check for heartbeat timeout
+
+# The scanner sends anything longer than one BLE notification as several, with
+# no length or end marker. A message is complete once this long has passed
+# without another fragment. (CR/LF can't be used: QR codes may contain them.)
+REASSEMBLY_IDLE_TIMEOUT = 0.25  # seconds
+
+# Text that looks like a command reply is only treated as one this soon after a
+# command was sent. At any other time it is a real scan, e.g. "OK-1234".
+COMMAND_REPLY_WINDOW = 2.0  # seconds
 
 # Pattern to match battery response: "BAT_VOL=4.00V 67%"
 BATTERY_PATTERN = re.compile(r"BAT_VOL=(\d+\.?\d*)V\s+(\d+)%")
@@ -90,7 +106,7 @@ class DS8100Coordinator:
         self._write_char: str | None = None
         self._connected = False
         self._scan_callbacks: list[Callable[[str], None]] = []
-        self._disconnect_callbacks: list[Callable[[], None]] = []
+        self._connection_callbacks: list[Callable[[], None]] = []
         self._battery_callbacks: list[Callable[[BatteryInfo], None]] = []
         self._sleep_time_callbacks: list[Callable[[str], None]] = []
         self._reconnect_task: asyncio.Task | None = None
@@ -100,9 +116,16 @@ class DS8100Coordinator:
         self._cancel_bluetooth_callback: Callable[[], None] | None = None
         self._battery_info: BatteryInfo | None = None
         self._sleep_time: str | None = None
-        self._awaiting_battery_response = False
-        self._awaiting_sleep_time_response = False
+        self._scan_mode: str | None = None
+        self._id_prefix: str | None = None
+        self._scan_mode_callbacks: list[Callable[[str], None]] = []
+        self._id_prefix_callbacks: list[Callable[[str], None]] = []
+        self._command_reply_deadline = 0.0
+        self._connect_failure_logged = False
         self._last_heartbeat: float = 0.0
+        self._rx_buffer = bytearray()
+        self._rx_fragments = 0
+        self._rx_flush_timer: asyncio.TimerHandle | None = None
 
     @property
     def connected(self) -> bool:
@@ -119,15 +142,25 @@ class DS8100Coordinator:
         """Return the current sleep time setting."""
         return self._sleep_time
 
+    @property
+    def scan_mode(self) -> str | None:
+        """Return the current scan mode setting."""
+        return self._scan_mode
+
+    @property
+    def id_prefix(self) -> str | None:
+        """Return the current ID prefix setting."""
+        return self._id_prefix
+
     def register_scan_callback(self, callback_fn: Callable[[str], None]) -> Callable[[], None]:
         """Register a callback for scan data."""
         self._scan_callbacks.append(callback_fn)
         return lambda: self._scan_callbacks.remove(callback_fn)
 
-    def register_disconnect_callback(self, callback_fn: Callable[[], None]) -> Callable[[], None]:
-        """Register a callback for disconnect events."""
-        self._disconnect_callbacks.append(callback_fn)
-        return lambda: self._disconnect_callbacks.remove(callback_fn)
+    def register_connection_callback(self, callback_fn: Callable[[], None]) -> Callable[[], None]:
+        """Register a callback for connection changes."""
+        self._connection_callbacks.append(callback_fn)
+        return lambda: self._connection_callbacks.remove(callback_fn)
 
     def register_battery_callback(self, callback_fn: Callable[[BatteryInfo], None]) -> Callable[[], None]:
         """Register a callback for battery updates."""
@@ -138,6 +171,16 @@ class DS8100Coordinator:
         """Register a callback for sleep time updates."""
         self._sleep_time_callbacks.append(callback_fn)
         return lambda: self._sleep_time_callbacks.remove(callback_fn)
+
+    def register_scan_mode_callback(self, callback_fn: Callable[[str], None]) -> Callable[[], None]:
+        """Register a callback for scan mode updates."""
+        self._scan_mode_callbacks.append(callback_fn)
+        return lambda: self._scan_mode_callbacks.remove(callback_fn)
+
+    def register_id_prefix_callback(self, callback_fn: Callable[[str], None]) -> Callable[[], None]:
+        """Register a callback for ID prefix updates."""
+        self._id_prefix_callbacks.append(callback_fn)
+        return lambda: self._id_prefix_callbacks.remove(callback_fn)
 
     def start_bluetooth_monitoring(self) -> None:
         """Start monitoring for Bluetooth advertisements from the device."""
@@ -156,7 +199,7 @@ class DS8100Coordinator:
                 self._should_reconnect,
             )
             if not self._connected and self._should_reconnect:
-                _LOGGER.info(
+                _LOGGER.debug(
                     "Device %s seen advertising, scheduling connection", self.address
                 )
                 self._schedule_connect()
@@ -179,8 +222,11 @@ class DS8100Coordinator:
 
     def _stop_heartbeat_monitor(self) -> None:
         """Stop the heartbeat monitoring task."""
-        if self._heartbeat_check_task and not self._heartbeat_check_task.done():
-            self._heartbeat_check_task.cancel()
+        task = self._heartbeat_check_task
+        # The monitor itself closes stale connections, so must not be cancelled
+        # by the disconnect it triggers.
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
 
     def _start_polling(self) -> None:
         """Start the battery polling task."""
@@ -206,7 +252,10 @@ class DS8100Coordinator:
                     break
 
                 _LOGGER.debug("Polling battery level")
-                await self.request_battery_level()
+                try:
+                    await self.request_battery_level()
+                except HomeAssistantError as err:
+                    _LOGGER.debug("Battery poll failed: %s", err)
 
         except asyncio.CancelledError:
             _LOGGER.debug("Battery polling cancelled")
@@ -227,7 +276,7 @@ class DS8100Coordinator:
                 _LOGGER.debug("Heartbeat check: %.1fs since last heartbeat", elapsed)
 
                 if elapsed > HEARTBEAT_TIMEOUT:
-                    _LOGGER.warning(
+                    _LOGGER.debug(
                         "No heartbeat for %.1fs, assuming connection lost", elapsed
                     )
                     await self._handle_stale_connection()
@@ -240,10 +289,12 @@ class DS8100Coordinator:
 
     async def _handle_stale_connection(self) -> None:
         """Handle a stale/dead connection."""
-        _LOGGER.info("Cleaning up stale connection to %s", self.address)
+        _LOGGER.debug("Cleaning up stale connection to %s", self.address)
 
         # Stop background tasks
         self._stop_polling()
+
+        self._discard_rx_buffer()
 
         # Force disconnect
         if self._client:
@@ -261,7 +312,7 @@ class DS8100Coordinator:
         self._client = None
 
         # Notify listeners
-        for cb in self._disconnect_callbacks:
+        for cb in self._connection_callbacks:
             cb()
 
         # Schedule reconnect
@@ -287,15 +338,16 @@ class DS8100Coordinator:
             return
 
         if delay > 0:
-            _LOGGER.info("Reconnecting to DS8100 at %s in %.1fs", self.address, delay)
+            _LOGGER.debug("Reconnecting to DS8100 at %s in %.1fs", self.address, delay)
             await asyncio.sleep(delay)
 
-        _LOGGER.info("Connecting to DS8100 at %s", self.address)
+        await self.connect()
 
-        if await self.connect():
-            _LOGGER.info("Successfully connected to DS8100 at %s", self.address)
-        else:
-            _LOGGER.warning("Failed to connect to DS8100 at %s", self.address)
+    def _log_connect_failure(self, reason: str) -> None:
+        """Log the first failure only, until a connection succeeds."""
+        level = logging.DEBUG if self._connect_failure_logged else logging.INFO
+        self._connect_failure_logged = True
+        _LOGGER.log(level, "Could not connect to %s: %s", self.address, reason)
 
     async def connect(self) -> bool:
         """Connect to the scanner."""
@@ -304,7 +356,7 @@ class DS8100Coordinator:
                 self.hass, self.address, connectable=True
             )
             if not ble_device:
-                _LOGGER.error("Could not find BLE device %s", self.address)
+                self._log_connect_failure("not currently in range")
                 return False
 
             self._client = await establish_connection(
@@ -317,17 +369,21 @@ class DS8100Coordinator:
             await self._discover_characteristics()
 
             if not self._notify_char or not self._write_char:
-                _LOGGER.error("Could not find required characteristics")
+                self._log_connect_failure("required characteristics not found")
                 await self._client.disconnect()
                 return False
 
             await self._client.start_notify(self._notify_char, self._on_notification)
             self._connected = True
+            self._connect_failure_logged = False
             _LOGGER.info("Connected to DS8100 scanner at %s", self.address)
 
             # Start heartbeat monitoring and battery polling
             self._start_heartbeat_monitor()
             self._start_polling()
+
+            for cb in self._connection_callbacks:
+                cb()
 
             # Request device status after connection
             self.hass.async_create_task(self._request_device_status())
@@ -335,7 +391,7 @@ class DS8100Coordinator:
             return True
 
         except BleakError as err:
-            _LOGGER.error("Failed to connect to %s: %s", self.address, err)
+            self._log_connect_failure(str(err))
             return False
 
     async def _discover_characteristics(self) -> None:
@@ -360,8 +416,9 @@ class DS8100Coordinator:
         self._connected = False
         self._stop_heartbeat_monitor()
         self._stop_polling()
-        _LOGGER.warning("Disconnected from DS8100 scanner")
-        for cb in self._disconnect_callbacks:
+        self._discard_rx_buffer()
+        _LOGGER.info("Disconnected from DS8100 scanner at %s", self.address)
+        for cb in self._connection_callbacks:
             cb()
 
         # Schedule reconnect if we should
@@ -378,24 +435,73 @@ class DS8100Coordinator:
             _LOGGER.debug("Heartbeat received")
             return
 
-        _LOGGER.debug("Received data: %s", data.hex())
+        _LOGGER.debug("Received %d bytes: %s", len(data), data.hex())
 
+        # Polled status replies fit in one notification and can arrive in the
+        # middle of a long scan, so keep them out of the reassembly buffer.
+        if self._is_status_reply(data):
+            self._process_message(data)
+            return
+
+        self._rx_buffer.extend(data)
+        self._rx_fragments += 1
+        if self._rx_flush_timer:
+            self._rx_flush_timer.cancel()
+        self._rx_flush_timer = self.hass.loop.call_later(
+            REASSEMBLY_IDLE_TIMEOUT, self._flush_rx_buffer
+        )
+
+    def _is_status_reply(self, data: bytearray) -> bool:
+        """Check if a single notification is a complete battery/sleep reply."""
+        text = self._parse_response(data) or ""
+        return bool(
+            BATTERY_PATTERN.fullmatch(text) or SLEEP_TIME_PATTERN.fullmatch(text)
+        )
+
+    @callback
+    def _flush_rx_buffer(self) -> None:
+        """Process the reassembled message once fragments stop arriving."""
+        message = self._rx_buffer
+        _LOGGER.debug(
+            "Message complete: %d bytes in %d notification(s)",
+            len(message),
+            self._rx_fragments,
+        )
+        self._rx_buffer = bytearray()
+        self._rx_fragments = 0
+        self._rx_flush_timer = None
+        self._process_message(message)
+
+    @callback
+    def _discard_rx_buffer(self) -> None:
+        """Drop a partially received message, e.g. when the link is lost."""
+        if self._rx_flush_timer:
+            self._rx_flush_timer.cancel()
+            self._rx_flush_timer = None
+        if self._rx_buffer:
+            _LOGGER.warning(
+                "Discarding incomplete message (%d bytes)", len(self._rx_buffer)
+            )
+        self._rx_buffer = bytearray()
+        self._rx_fragments = 0
+
+    @callback
+    def _process_message(self, data: bytearray) -> None:
+        """Parse a complete message and dispatch it."""
         try:
             decoded = self._parse_response(data)
             if decoded:
                 # Check if this is a battery response
                 if self._is_battery_response(decoded):
                     self._handle_battery_response(decoded)
-                    self._awaiting_battery_response = False
                 # Check if this is a sleep time response
                 elif self._is_sleep_time_response(decoded):
                     self._handle_sleep_time_response(decoded)
-                    self._awaiting_sleep_time_response = False
                 # Filter out other command responses/acknowledgments
                 elif self._is_command_response(decoded):
                     _LOGGER.debug("Filtered command response: %s", decoded)
                 else:
-                    _LOGGER.info("Scanned data: %s", decoded)
+                    _LOGGER.debug("Scanned data: %s", decoded)
                     for cb in self._scan_callbacks:
                         cb(decoded)
         except Exception as err:
@@ -418,7 +524,7 @@ class DS8100Coordinator:
             percentage = int(match.group(2))
 
             self._battery_info = BatteryInfo(voltage=voltage, percentage=percentage)
-            _LOGGER.info("Battery: %.2fV, %d%%", voltage, percentage)
+            _LOGGER.debug("Battery: %.2fV, %d%%", voltage, percentage)
 
             for cb in self._battery_callbacks:
                 cb(self._battery_info)
@@ -434,6 +540,9 @@ class DS8100Coordinator:
 
         Filter out responses that aren't actual scanned data.
         """
+        if time.monotonic() > self._command_reply_deadline:
+            return False
+
         # Command prefixes used by the device
         command_prefixes = (
             "$",      # Settings commands
@@ -461,7 +570,7 @@ class DS8100Coordinator:
             if response_value in SLEEP_TIME_RESPONSE_MAP:
                 display_name = SLEEP_TIME_RESPONSE_MAP[response_value]
                 self._sleep_time = display_name
-                _LOGGER.info("Sleep time: %s", display_name)
+                _LOGGER.debug("Sleep time: %s", display_name)
 
                 for cb in self._sleep_time_callbacks:
                     cb(display_name)
@@ -484,67 +593,88 @@ class DS8100Coordinator:
     async def _request_device_status(self) -> None:
         """Request device status (battery and sleep time) after connection."""
         await asyncio.sleep(0.5)  # Brief delay to let connection stabilize
-        await self.request_battery_level()
+        try:
+            await self.request_battery_level()
+            await asyncio.sleep(0.2)
+            await self.request_sleep_time()
+        except HomeAssistantError as err:
+            _LOGGER.debug("Could not request device status: %s", err)
+
+    async def request_battery_level(self) -> None:
+        """Request the current battery level."""
+        await self.send_command(CMD_GET_BATTERY)
+
+    async def request_sleep_time(self) -> None:
+        """Request the current sleep time setting."""
+        await self.send_command(CMD_GET_SLEEP_TIME)
+
+    async def set_sleep_time(self, option: str) -> None:
+        """Set the sleep time to one of SLEEP_TIME_OPTIONS."""
+        command, _ = SLEEP_TIME_OPTIONS[option]
+        await self.send_command(command, expect_reply=True)
+        # Request current setting to confirm
         await asyncio.sleep(0.2)
         await self.request_sleep_time()
 
-    async def request_battery_level(self) -> bool:
-        """Request the current battery level."""
-        self._awaiting_battery_response = True
-        return await self.send_command(CMD_GET_BATTERY)
+    async def set_scan_mode(self, option: str) -> None:
+        """Set the scan mode to one of SCAN_MODE_OPTIONS.
 
-    async def request_sleep_time(self) -> bool:
-        """Request the current sleep time setting."""
-        self._awaiting_sleep_time_response = True
-        return await self.send_command(CMD_GET_SLEEP_TIME)
+        There is no known command to query the current scan mode, so it is
+        tracked locally after setting.
+        """
+        command, _ = SCAN_MODE_OPTIONS[option]
+        await self.send_command(command, expect_reply=True)
+        self._scan_mode = option
+        for cb in self._scan_mode_callbacks:
+            cb(option)
 
-    async def set_sleep_time(self, option: str) -> bool:
-        """Set the sleep time.
+    async def set_id_prefix(self, option: str) -> None:
+        """Set the UID:/COD: prefix mode to one of ID_PREFIX_OPTIONS.
+
+        There is no known command to query the current ID prefix setting, so it
+        is tracked locally after setting.
+        """
+        await self.send_command(ID_PREFIX_OPTIONS[option], expect_reply=True)
+        self._id_prefix = option
+        for cb in self._id_prefix_callbacks:
+            cb(option)
+
+    async def send_raw_command(self, command: str) -> None:
+        """Send a raw command string, for testing undocumented commands."""
+        await self.send_command(command, expect_reply=True)
+
+    async def send_beep(self, pattern: str = "1_high_short") -> None:
+        """Play one of BEEP_PATTERNS."""
+        await self.send_command(CMD_BEEP_PREFIX + chr(BEEP_PATTERNS[pattern]))
+
+    async def send_command(self, command: str, *, expect_reply: bool = False) -> None:
+        """Send a command to the scanner.
 
         Args:
-            option: Display name like "3 min", "Never", etc.
+            command: The command string, without packet framing.
+            expect_reply: The scanner may answer with text that should not be
+                reported as a scan.
+
+        Raises:
+            HomeAssistantError: The scanner is not connected or the write failed.
         """
-        if option not in SLEEP_TIME_OPTIONS:
-            _LOGGER.error("Invalid sleep time option: %s", option)
-            return False
-
-        command, _ = SLEEP_TIME_OPTIONS[option]
-        success = await self.send_command(command)
-        if success:
-            # Request current setting to confirm
-            await asyncio.sleep(0.2)
-            await self.request_sleep_time()
-        return success
-
-    async def send_beep(self, pattern: str = "1_high_short") -> bool:
-        """Send a beep command to the scanner.
-
-        Args:
-            pattern: Beep pattern name from BEEP_PATTERNS.
-        """
-        if pattern not in BEEP_PATTERNS:
-            _LOGGER.error("Invalid beep pattern: %s", pattern)
-            return False
-
-        beep_byte = BEEP_PATTERNS[pattern]
-        command = CMD_BEEP_PREFIX + chr(beep_byte)
-        _LOGGER.debug("Sending beep command: %s (pattern=%s)", command, pattern)
-        return await self.send_command(command)
-
-    async def send_command(self, command: str) -> bool:
-        """Send a command to the scanner."""
         if not self.connected or not self._write_char:
-            _LOGGER.error("Not connected or no write characteristic")
-            return False
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="not_connected"
+            )
 
+        packet = package_command(command)
+        _LOGGER.debug("Sending command %s: %s", command, packet.hex())
+        if expect_reply:
+            self._command_reply_deadline = time.monotonic() + COMMAND_REPLY_WINDOW
         try:
-            packet = package_command(command)
-            _LOGGER.debug("Sending command %s: %s", command, packet.hex())
             await self._client.write_gatt_char(self._write_char, packet, response=False)
-            return True
         except BleakError as err:
-            _LOGGER.error("Failed to send command: %s", err)
-            return False
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="send_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
     async def disconnect(self) -> None:
         """Disconnect from the scanner."""
@@ -553,6 +683,7 @@ class DS8100Coordinator:
         # Stop background tasks
         self._stop_heartbeat_monitor()
         self._stop_polling()
+        self._discard_rx_buffer()
 
         # Cancel bluetooth monitoring
         if self._cancel_bluetooth_callback:

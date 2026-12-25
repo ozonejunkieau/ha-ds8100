@@ -1,94 +1,119 @@
 """Select platform for DS8100 scanner."""
 from __future__ import annotations
 
-import logging
-from typing import Callable
-
 from homeassistant.components.select import SelectEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, SLEEP_TIME_OPTIONS
-from .coordinator import DS8100Coordinator
+from .const import ID_PREFIX_OPTIONS, SCAN_MODE_OPTIONS, SLEEP_TIME_OPTIONS
+from .coordinator import DS8100ConfigEntry, DS8100Coordinator
+from .entity import DS8100Entity
 
-_LOGGER = logging.getLogger(__name__)
-
-type DS8100ConfigEntry = ConfigEntry[DS8100Coordinator]
-
-
-def _get_device_info(entry: ConfigEntry) -> dict:
-    """Get device info for entities."""
-    return {
-        "identifiers": {(DOMAIN, entry.data["address"])},
-        "name": f"DS8100 Scanner ({entry.data['address'][-8:]})",
-        "manufacturer": "Netum",
-        "model": "DS8100",
-    }
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: DS8100ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the DS8100 select entities."""
     coordinator = entry.runtime_data
-    async_add_entities([
-        DS8100SleepTimeSelect(coordinator, entry),
-    ])
+    async_add_entities(
+        [
+            DS8100SleepTimeSelect(coordinator, entry),
+            DS8100ScanModeSelect(coordinator, entry),
+            DS8100IdPrefixSelect(coordinator, entry),
+        ]
+    )
 
 
-class DS8100SleepTimeSelect(SelectEntity):
-    """Select entity for DS8100 scanner sleep time configuration."""
+class DS8100Select(DS8100Entity, SelectEntity):
+    """Base class for DS8100 settings."""
 
-    _attr_has_entity_name = True
-    _attr_name = "Sleep Time"
-    _attr_icon = "mdi:sleep"
     _attr_entity_category = EntityCategory.CONFIG
 
+    @callback
+    def _on_update(self, option: str) -> None:
+        """Handle a changed setting."""
+        self._attr_current_option = option
+        self.async_write_ha_state()
+
+
+class DS8100SleepTimeSelect(DS8100Select):
+    """Select entity for the auto-sleep timeout."""
+
+    _attr_options = list(SLEEP_TIME_OPTIONS)
+
     def __init__(
-        self,
-        coordinator: DS8100Coordinator,
-        entry: ConfigEntry,
+        self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry
     ) -> None:
         """Initialize the select entity."""
-        self._coordinator = coordinator
-        self._attr_unique_id = f"{entry.data['address']}_sleep_time"
-        self._attr_device_info = _get_device_info(entry)
-        self._attr_options = list(SLEEP_TIME_OPTIONS.keys())
-        self._unregister_callback: Callable[[], None] | None = None
-
-        # Set initial value if available
-        if coordinator.sleep_time:
-            self._attr_current_option = coordinator.sleep_time
+        super().__init__(coordinator, entry, "sleep_time")
+        self._attr_current_option = coordinator.sleep_time
 
     async def async_added_to_hass(self) -> None:
-        """Run when entity is added to hass."""
-        self._unregister_callback = self._coordinator.register_sleep_time_callback(
-            self._on_sleep_time_update
+        """Subscribe to sleep time updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._coordinator.register_sleep_time_callback(self._on_update)
         )
-
-    async def async_will_remove_from_hass(self) -> None:
-        """Run when entity is removed from hass."""
-        if self._unregister_callback:
-            self._unregister_callback()
-
-    @callback
-    def _on_sleep_time_update(self, sleep_time: str) -> None:
-        """Handle sleep time update."""
-        self._attr_current_option = sleep_time
-        self.async_write_ha_state()
 
     async def async_select_option(self, option: str) -> None:
         """Change the sleep time setting."""
-        _LOGGER.debug("Setting sleep time to: %s", option)
-        success = await self._coordinator.set_sleep_time(option)
-        if not success:
-            _LOGGER.error("Failed to set sleep time to %s", option)
+        await self._coordinator.set_sleep_time(option)
 
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self._coordinator.connected
+
+class DS8100ScanModeSelect(DS8100Select):
+    """Select entity for reading barcodes only, RFID only, or both.
+
+    The scanner can't report this setting, so it is unknown until set here.
+    """
+
+    _attr_options = list(SCAN_MODE_OPTIONS)
+
+    def __init__(
+        self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry
+    ) -> None:
+        """Initialize the select entity."""
+        super().__init__(coordinator, entry, "scan_mode")
+        self._attr_current_option = coordinator.scan_mode
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to scan mode updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._coordinator.register_scan_mode_callback(self._on_update)
+        )
+
+    async def async_select_option(self, option: str) -> None:
+        """Change the scan mode setting."""
+        await self._coordinator.set_scan_mode(option)
+
+
+class DS8100IdPrefixSelect(DS8100Select):
+    """Select entity for the UID:/COD: prefixes on scanned data.
+
+    The scanner can't report this setting, so it is unknown until set here.
+    """
+
+    _attr_options = list(ID_PREFIX_OPTIONS)
+
+    def __init__(
+        self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry
+    ) -> None:
+        """Initialize the select entity."""
+        super().__init__(coordinator, entry, "id_prefix")
+        self._attr_current_option = coordinator.id_prefix
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to ID prefix updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._coordinator.register_id_prefix_callback(self._on_update)
+        )
+
+    async def async_select_option(self, option: str) -> None:
+        """Change the ID prefix setting."""
+        await self._coordinator.set_id_prefix(option)

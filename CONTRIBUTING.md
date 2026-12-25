@@ -45,15 +45,15 @@ Open an issue describing:
 ### Prerequisites
 
 - Home Assistant development environment
-- Python 3.11+
+- Python 3.13+
 - A DS8100 scanner for testing
 
 ### Local Testing
 
-1. Clone your fork to your HA `custom_components` directory:
+1. Clone your fork and link the integration into your HA `custom_components` directory:
    ```bash
-   cd /path/to/homeassistant/config/custom_components
-   git clone https://github.com/YOUR_USERNAME/DS8100.git ds8100
+   git clone https://github.com/YOUR_USERNAME/ha-ds8100.git
+   ln -s "$PWD/ha-ds8100/custom_components/ds8100" /path/to/homeassistant/config/custom_components/ds8100
    ```
 
 2. Restart Home Assistant

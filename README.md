@@ -14,7 +14,8 @@ A Home Assistant custom component for the Netum DS8100 BLE Barcode/NFC Scanner.
 - Barcode and NFC/RFID tag scanning (13.56 MHz ISO14443/ISO15693)
 - Battery monitoring (percentage and voltage)
 - Configurable device sleep timeout
-- Beep control service (27 patterns)
+- Scan mode control (barcode, RFID or both)
+- Beep action (27 patterns) and raw command action
 - Native Home Assistant tag event integration
 - Real-time scan events for automations
 
@@ -38,14 +39,14 @@ See the [full documentation](custom_components/ds8100/README.md) for:
 
 - Configuration options
 - Entity descriptions
-- Service reference (`ds8100.beep`)
+- Action reference (`ds8100.beep`, `ds8100.send_command`)
 - Event documentation (`ds8100_barcode_scanned`)
 - WebSocket API examples
 - Troubleshooting guide
 
 ## Requirements
 
-- Home Assistant 2024.1 or later
+- Home Assistant 2025.3 or later
 - Bluetooth adapter accessible to Home Assistant
 - Netum DS8100 scanner in BLE mode
 
@@ -63,12 +64,15 @@ The scanner will advertise as "DS RFID barcode scanner".
 ```yaml
 automation:
   - alias: "Announce barcode scans"
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: ds8100_barcode_scanned
-    action:
-      - service: tts.speak
+    actions:
+      - action: tts.speak
+        target:
+          entity_id: tts.home_assistant_cloud
         data:
+          media_player_entity_id: media_player.living_room
           message: "Scanned {{ trigger.event.data.data }}"
 ```
 

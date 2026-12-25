@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Callable
 
 from homeassistant.components import tag
 from homeassistant.components.sensor import (
@@ -11,15 +10,17 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfElectricPotential
+from homeassistant.const import (
+    MAX_LENGTH_STATE_STATE,
+    PERCENTAGE,
+    UnitOfElectricPotential,
+)
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
     CONF_DECODE_PREFIX,
     CONF_FIRE_HA_TAG_EVENTS,
-    DOMAIN,
     EVENT_BARCODE_SCANNED,
     PREFIX_BARCODE,
     PREFIX_NFC,
@@ -27,27 +28,18 @@ from .const import (
     SCAN_TYPE_NFC,
     SCAN_TYPE_UNKNOWN,
 )
-from .coordinator import BatteryInfo, DS8100Coordinator
+from .coordinator import BatteryInfo, DS8100ConfigEntry, DS8100Coordinator
+from .entity import DS8100Entity
 
 _LOGGER = logging.getLogger(__name__)
 
-type DS8100ConfigEntry = ConfigEntry[DS8100Coordinator]
-
-
-def _get_device_info(entry: ConfigEntry) -> dict:
-    """Get device info for entities."""
-    return {
-        "identifiers": {(DOMAIN, entry.data["address"])},
-        "name": f"DS8100 Scanner ({entry.data['address'][-8:]})",
-        "manufacturer": "Netum",
-        "model": "DS8100",
-    }
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: DS8100ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the DS8100 sensors."""
     coordinator = entry.runtime_data
@@ -58,35 +50,19 @@ async def async_setup_entry(
     ])
 
 
-class DS8100ScannerSensor(SensorEntity):
+class DS8100ScannerSensor(DS8100Entity, SensorEntity):
     """Sensor entity for DS8100 scanner last scan."""
 
-    _attr_has_entity_name = True
-    _attr_name = "Last Scan"
-    _attr_icon = "mdi:barcode-scan"
-
     def __init__(
-        self,
-        coordinator: DS8100Coordinator,
-        entry: ConfigEntry,
+        self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry
     ) -> None:
         """Initialize the sensor."""
-        self._coordinator = coordinator
-        self._entry = entry
-        self._attr_unique_id = f"{entry.data['address']}_last_scan"
-        self._attr_device_info = _get_device_info(entry)
-        self._unregister_callback: Callable[[], None] | None = None
+        super().__init__(coordinator, entry, "last_scan")
 
     async def async_added_to_hass(self) -> None:
-        """Run when entity is added to hass."""
-        self._unregister_callback = self._coordinator.register_scan_callback(
-            self._on_scan
-        )
-
-    async def async_will_remove_from_hass(self) -> None:
-        """Run when entity is removed from hass."""
-        if self._unregister_callback:
-            self._unregister_callback()
+        """Subscribe to scans."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._coordinator.register_scan_callback(self._on_scan))
 
     def _decode_scan_data(self, data: str) -> tuple[str, str | None]:
         """Decode scan data, stripping prefix and determining type."""
@@ -117,7 +93,12 @@ class DS8100ScannerSensor(SensorEntity):
         """Handle scan data."""
         decoded_data, scan_type = self._decode_scan_data(data)
 
-        self._attr_native_value = decoded_data
+        # Home Assistant replaces states over 255 characters with "unknown", so
+        # shorten the state. The event below always carries the full data.
+        self._attr_native_value = decoded_data[:MAX_LENGTH_STATE_STATE]
+        self._attr_extra_state_attributes = {
+            "truncated": len(decoded_data) > MAX_LENGTH_STATE_STATE
+        }
         self.async_write_ha_state()
 
         # Build event data
@@ -144,107 +125,64 @@ class DS8100ScannerSensor(SensorEntity):
             await tag.async_scan_tag(
                 self.hass,
                 tag_id,
-                self._coordinator.address,
+                self.device_entry.id if self.device_entry else None,
             )
             _LOGGER.debug("Fired HA tag event for tag: %s", tag_id)
         except Exception as err:
             _LOGGER.warning("Failed to fire HA tag event for %s: %s", tag_id, err)
 
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self._coordinator.connected
+
+class DS8100BatterySensor(DS8100Entity, SensorEntity):
+    """Base class for battery sensors."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to battery updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._coordinator.register_battery_callback(self._on_battery_update)
+        )
+
+    @callback
+    def _on_battery_update(self, battery_info: BatteryInfo) -> None:
+        """Handle battery update."""
+        self.async_write_ha_state()
 
 
-class DS8100BatteryPercentageSensor(SensorEntity):
+class DS8100BatteryPercentageSensor(DS8100BatterySensor):
     """Sensor entity for DS8100 scanner battery percentage."""
 
-    _attr_has_entity_name = True
-    _attr_name = "Battery"
     _attr_device_class = SensorDeviceClass.BATTERY
-    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = PERCENTAGE
 
     def __init__(
-        self,
-        coordinator: DS8100Coordinator,
-        entry: ConfigEntry,
+        self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry
     ) -> None:
         """Initialize the sensor."""
-        self._coordinator = coordinator
-        self._attr_unique_id = f"{entry.data['address']}_battery"
-        self._attr_device_info = _get_device_info(entry)
-        self._unregister_callback: Callable[[], None] | None = None
-
-        # Set initial value if available
-        if coordinator.battery_info:
-            self._attr_native_value = coordinator.battery_info.percentage
-
-    async def async_added_to_hass(self) -> None:
-        """Run when entity is added to hass."""
-        self._unregister_callback = self._coordinator.register_battery_callback(
-            self._on_battery_update
-        )
-
-    async def async_will_remove_from_hass(self) -> None:
-        """Run when entity is removed from hass."""
-        if self._unregister_callback:
-            self._unregister_callback()
-
-    @callback
-    def _on_battery_update(self, battery_info: BatteryInfo) -> None:
-        """Handle battery update."""
-        self._attr_native_value = battery_info.percentage
-        self.async_write_ha_state()
+        super().__init__(coordinator, entry, "battery")
 
     @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self._coordinator.connected
+    def native_value(self) -> int | None:
+        """Return the battery percentage."""
+        info = self._coordinator.battery_info
+        return info.percentage if info else None
 
 
-class DS8100BatteryVoltageSensor(SensorEntity):
+class DS8100BatteryVoltageSensor(DS8100BatterySensor):
     """Sensor entity for DS8100 scanner battery voltage."""
 
-    _attr_has_entity_name = True
-    _attr_name = "Battery Voltage"
     _attr_device_class = SensorDeviceClass.VOLTAGE
-    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfElectricPotential.VOLT
 
     def __init__(
-        self,
-        coordinator: DS8100Coordinator,
-        entry: ConfigEntry,
+        self, coordinator: DS8100Coordinator, entry: DS8100ConfigEntry
     ) -> None:
         """Initialize the sensor."""
-        self._coordinator = coordinator
-        self._attr_unique_id = f"{entry.data['address']}_battery_voltage"
-        self._attr_device_info = _get_device_info(entry)
-        self._unregister_callback: Callable[[], None] | None = None
-
-        # Set initial value if available
-        if coordinator.battery_info:
-            self._attr_native_value = coordinator.battery_info.voltage
-
-    async def async_added_to_hass(self) -> None:
-        """Run when entity is added to hass."""
-        self._unregister_callback = self._coordinator.register_battery_callback(
-            self._on_battery_update
-        )
-
-    async def async_will_remove_from_hass(self) -> None:
-        """Run when entity is removed from hass."""
-        if self._unregister_callback:
-            self._unregister_callback()
-
-    @callback
-    def _on_battery_update(self, battery_info: BatteryInfo) -> None:
-        """Handle battery update."""
-        self._attr_native_value = battery_info.voltage
-        self.async_write_ha_state()
+        super().__init__(coordinator, entry, "battery_voltage")
 
     @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self._coordinator.connected
+    def native_value(self) -> float | None:
+        """Return the battery voltage."""
+        info = self._coordinator.battery_info
+        return info.voltage if info else None

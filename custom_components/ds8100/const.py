@@ -1,5 +1,7 @@
 """Constants for the DS8100 scanner integration."""
 
+from enum import StrEnum
+
 DOMAIN = "ds8100"
 
 # BLE Service UUIDs
@@ -22,6 +24,9 @@ SOC = 0x0A  # Start of command header
 # Heartbeat detection
 HEARTBEAT_BYTE = 0x0B
 
+# The packet length field is one byte and includes 4 bytes of overhead
+MAX_COMMAND_LENGTH = 0xFF - 4
+
 # Commands
 CMD_GET_VERSION = "$SW#VER"
 CMD_GET_BATTERY = "%BAT_VOL#"
@@ -30,6 +35,38 @@ CMD_TRIGGER_SCAN = "%SCANTM#3#"  # 3 second scan
 CMD_RFID_MODE_BARCODE = "%RFIDMD#0"
 CMD_RFID_MODE_RFID = "%RFIDMD#1"
 CMD_RFID_MODE_BOTH = "%RFIDMD#2"
+
+
+# Scan mode enum (RFID/Barcode mode selection)
+class ScanMode(StrEnum):
+    """Scan mode options for the DS8100 scanner."""
+
+    BARCODE_ONLY = "barcode_only"
+    RFID_ONLY = "rfid_only"
+    BOTH = "both"
+
+
+# Scan mode options: (display_name -> (command, enum_value))
+SCAN_MODE_OPTIONS = {
+    "Barcode Only": (CMD_RFID_MODE_BARCODE, ScanMode.BARCODE_ONLY),
+    "RFID Only": (CMD_RFID_MODE_RFID, ScanMode.RFID_ONLY),
+    "Both": (CMD_RFID_MODE_BOTH, ScanMode.BOTH),
+}
+
+# ID Prefix commands (UID:/COD: prefix for distinguishing RFID vs barcode)
+CMD_ID_PREFIX_DISABLE = "%RFIDFMT#HI0"
+CMD_ID_PREFIX_ENABLE = "%RFIDFMT#HI1"
+
+# General prefix/suffix commands
+CMD_DATA_CLEAR_FORMAT = "$DATA#0"
+CMD_DATA_ENABLE_SUFFIX = "$DATA#1"
+CMD_DATA_ENABLE_PREFIX = "$DATA#2"
+
+# ID Prefix options
+ID_PREFIX_OPTIONS = {
+    "Disabled": CMD_ID_PREFIX_DISABLE,
+    "Enabled (UID:/COD:)": CMD_ID_PREFIX_ENABLE,
+}
 
 # Sleep time options: (display_name, command, response_value)
 SLEEP_TIME_OPTIONS = {
@@ -99,4 +136,6 @@ BEEP_PATTERNS = {
 
 # Service constants
 SERVICE_BEEP = "beep"
+SERVICE_SEND_COMMAND = "send_command"
 ATTR_PATTERN = "pattern"
+ATTR_COMMAND = "command"

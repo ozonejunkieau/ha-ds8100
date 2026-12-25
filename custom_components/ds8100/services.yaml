@@ -1,0 +1,53 @@
+beep:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: ds8100
+    pattern:
+      default: "1_high_short"
+      selector:
+        select:
+          translation_key: beep_pattern
+          options:
+            - "1_high_short"
+            - "2_high_short"
+            - "3_high_short"
+            - "4_high_short"
+            - "5_high_short"
+            - "1_low_short"
+            - "2_low_short"
+            - "3_low_short"
+            - "4_low_short"
+            - "5_low_short"
+            - "1_high_long"
+            - "2_high_long"
+            - "3_high_long"
+            - "4_high_long"
+            - "5_high_long"
+            - "1_low_long"
+            - "2_low_long"
+            - "3_low_long"
+            - "4_low_long"
+            - "5_low_long"
+            - "fast_warble"
+            - "slow_warble"
+            - "high_low"
+            - "low_high"
+            - "high_low_high"
+            - "low_high_low"
+            - "high_high_low_low"
+
+send_command:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: ds8100
+    command:
+      required: true
+      example: "%RFIDMD#2"
+      selector:
+        text:

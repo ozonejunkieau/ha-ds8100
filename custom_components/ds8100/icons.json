@@ -1,0 +1,28 @@
+{
+  "entity": {
+    "sensor": {
+      "last_scan": {
+        "default": "mdi:barcode-scan"
+      }
+    },
+    "select": {
+      "sleep_time": {
+        "default": "mdi:sleep"
+      },
+      "scan_mode": {
+        "default": "mdi:barcode-scan"
+      },
+      "id_prefix": {
+        "default": "mdi:tag-text"
+      }
+    }
+  },
+  "services": {
+    "beep": {
+      "service": "mdi:volume-high"
+    },
+    "send_command": {
+      "service": "mdi:console"
+    }
+  }
+}

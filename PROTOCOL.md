@@ -35,6 +35,12 @@ The DS8100 supports two Bluetooth communication modes with the same command prot
 
 **Note**: SPP mode sends 2-byte keepalive messages (`byte[1] == 0x0B`) that should be filtered out.
 
+## Receiving Data
+
+Scans and command replies arrive as plain text, not in the packet format below. The one reply captured so far, to `%BAT_VOL#`, was `BAT_VOL=4.14V 100%\r`.
+
+Data longer than one BLE notification is split across several, with no length field or end marker. Join the raw bytes until notifications pause, then decode. Do not use CR/LF as an end marker, since barcodes can contain them, and do not decode each notification separately, since a multi-byte character may be split.
+
 ## Command Packet Format
 
 Commands are sent as packaged bytes with the following structure (identical for BLE and SPP):
@@ -135,8 +141,9 @@ def package_command(cmd_string: str) -> bytes:
 | Medium Volume | `$BUZZ#2` | Medium beep |
 | Low Volume | `$BUZZ#3` | Quiet beep |
 | Custom Beep | `$BUZZ#Bn` | Beep pattern (n = chr(0x30 + value)) |
-| Vibration Off | `$MOTO#0` | Disable vibration motor |
-| Vibration On | `$MOTO#1` | Enable vibration motor |
+| Vibration | `$MOTO#0` / `$MOTO#1` | Off / on, or on / off (see note) |
+
+**Note**: Netum's own sources disagree on vibration. The Android and C# SDKs use `0` = off, `1` = on; the iOS SDK and the vendor command list use the opposite. Not yet confirmed on a device.
 
 ### Custom Beep Patterns
 
@@ -145,7 +152,7 @@ def package_command(cmd_string: str) -> bytes:
 | 0 | `0` | 1 high short beep |
 | 1-4 | `1-4` | 2-5 high short beeps |
 | 5-9 | `5-9` | 1-5 low short beeps |
-| 10-14 | `:-<` | 1-5 high long beeps |
+| 10-14 | `:->` | 1-5 high long beeps |
 | 15-19 | `?-C` | 1-5 low long beeps |
 | 20 | `D` | Fast warble beep |
 | 21 | `E` | Slow warble beep |
@@ -296,5 +303,5 @@ For a tag UID `E0:00:12:34`:
 ## References
 
 - [CLAUDE.md](CLAUDE.md) - Detailed AI assistant context and additional protocol notes
-- [Netum SDK Documentation](reference/NetumAPP_Development_Help_Document.pdf) - Official documentation
+- Netum "NetumAPP Development Help Document" and "DS HF configure" PDFs - Official documentation (not included in this repository)
 - [Bleak Documentation](https://bleak.readthedocs.io/) - Python BLE library

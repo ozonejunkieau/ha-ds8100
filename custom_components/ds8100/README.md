@@ -19,7 +19,7 @@ A Home Assistant custom component for integrating the Netum DS8100 BLE Barcode/N
 
 ## Requirements
 
-- Home Assistant 2024.1 or later
+- Home Assistant 2025.3 or later
 - Bluetooth adapter accessible to Home Assistant
 - Netum DS8100 scanner (or compatible variant)
 
@@ -39,15 +39,19 @@ A Home Assistant custom component for integrating the Netum DS8100 BLE Barcode/N
    ```
    custom_components/
    └── ds8100/
+       ├── brand/
+       ├── translations/
        ├── __init__.py
        ├── config_flow.py
        ├── const.py
        ├── coordinator.py
+       ├── entity.py
+       ├── icons.json
        ├── manifest.json
        ├── select.py
        ├── sensor.py
-       ├── services.yaml
-       └── strings.json
+       ├── services.py
+       └── services.yaml
    ```
 2. Restart Home Assistant
 
@@ -68,8 +72,8 @@ After adding the device, you can configure options via **Settings → Devices & 
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| **Decode scan prefixes** | Off | Strip `UID:` and `COD:` prefixes from scanned data and add a `scan_type` field to events |
-| **Fire HA tag events for NFC scans** | Off | Trigger native Home Assistant tag events when NFC tags are scanned (enables Tag automations). **Requires "Decode scan prefixes" to be enabled.** |
+| **Decode scan prefixes** | Off | Strip `UID:` and `COD:` prefixes from scanned data and add a `scan_type` field to events. The scanner only sends these when [ID Prefix](#id-prefix) is enabled |
+| **Fire HA tag events for NFC scans** | Off | Trigger native Home Assistant tag events when NFC tags are scanned (enables Tag automations). **Requires the scanner's ID prefix setting to be enabled** (see [ID Prefix](#id-prefix)). |
 
 ### Sleep Time Configuration
 
@@ -86,13 +90,23 @@ The device's auto-sleep timeout can be configured via the **Sleep Time** entity 
 | 120 min | Sleep after 120 minutes of inactivity |
 | Never | Disable auto-sleep (not recommended for battery life) |
 
+### Scan Mode
+
+The **Scan mode** entity selects what the scanner reads: `Barcode Only`, `RFID Only` or `Both`.
+
+### ID Prefix
+
+The **ID prefix** entity makes the scanner add `UID:` to NFC scans and `COD:` to barcodes. The integration needs these prefixes to tell the two apart, so enable this before using either configuration option above.
+
+The scanner can't report its scan mode or ID prefix setting, so both entities show `unknown` after a restart until you set them.
+
 ## Entities
 
 ### Sensors
 
 | Entity | Type | Description |
 |--------|------|-------------|
-| **Last Scan** | Sensor | The last scanned barcode or NFC UID |
+| **Last Scan** | Sensor | The last scanned barcode or NFC UID. Limited to 255 characters by Home Assistant; the `truncated` attribute shows when it was shortened. Use the `ds8100_barcode_scanned` event for the full data |
 | **Battery** | Sensor | Battery percentage (0-100%) |
 | **Battery Voltage** | Sensor | Battery voltage in volts |
 
@@ -101,8 +115,12 @@ The device's auto-sleep timeout can be configured via the **Sleep Time** entity 
 | Entity | Type | Description |
 |--------|------|-------------|
 | **Sleep Time** | Select | Device auto-sleep timeout setting |
+| **Scan Mode** | Select | Read barcodes, RFID tags, or both |
+| **ID Prefix** | Select | Add `UID:`/`COD:` prefixes to scanned data |
 
-## Services
+## Actions
+
+Both actions raise an error if the scanner is not connected.
 
 ### `ds8100.beep`
 
@@ -134,15 +152,28 @@ Play a beep sound on the scanner.
 ```yaml
 automation:
   - alias: "Beep on successful scan"
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: ds8100_barcode_scanned
-    action:
-      - service: ds8100.beep
+    actions:
+      - action: ds8100.beep
         data:
           device_id: "abc123..."
           pattern: "high_low"
 ```
+
+### `ds8100.send_command`
+
+Send a raw command string to the scanner, for testing. Framing and checksum are added automatically. See [PROTOCOL.md](https://github.com/ozonejunkieau/ha-ds8100/blob/main/PROTOCOL.md) for known commands.
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `device_id` | Yes | The DS8100 device to send to |
+| `command` | Yes | The command, e.g. `%RFIDMD#2` |
+
+> **Caution**: some commands change the scanner's connection mode or reset it to factory settings.
+
+Replies appear in the debug log. For 2 seconds after a command, text starting with `$`, `%`, `OK`, `ERR`, `SET:`, `VER:` or `SN:` is treated as a reply and not reported as a scan. Other replies are reported as scans.
 
 ## Events
 
@@ -164,22 +195,22 @@ Fired when a barcode or NFC tag is scanned.
 ```yaml
 automation:
   - alias: "Log barcode scans"
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: ds8100_barcode_scanned
-    action:
-      - service: notify.notify
+    actions:
+      - action: notify.notify
         data:
           message: "Scanned: {{ trigger.event.data.data }}"
 ```
 
 ### Home Assistant Tag Events
 
-When **"Fire HA tag events for NFC scans"** is enabled (requires **"Decode scan prefixes"** to also be enabled), NFC scans trigger native Home Assistant tag events. This allows you to use the built-in Tag automation triggers:
+When **"Fire HA tag events for NFC scans"** is enabled, NFC scans trigger native Home Assistant tag events. This allows you to use the built-in Tag automation triggers:
 
-1. Enable both "Decode scan prefixes" and "Fire HA tag events for NFC scans" in the integration options
-2. Go to **Settings → Tags**
-3. Create a tag with the UID from your NFC tag
+1. Set the **ID prefix** entity to `Enabled (UID:/COD:)`
+2. Enable "Fire HA tag events for NFC scans" in the integration options
+3. Scan the tag once; it is added under **Settings → Tags** automatically
 4. Create automations using the Tag trigger
 
 ## WebSocket API
@@ -226,7 +257,7 @@ asyncio.run(listen_for_scans())
 - Check that your Bluetooth adapter is working in Home Assistant
 - The device advertises as "DS RFID barcode scanner" - verify this name in a BLE scanner app
 
-### Connection drops / "No heartbeat" warnings
+### Connection drops
 
 The integration polls the battery every 60 seconds as a keep-alive. If no response is received within 90 seconds, the connection is considered stale and will be cleaned up for reconnection.
 
@@ -245,6 +276,12 @@ logger:
   logs:
     custom_components.ds8100: debug
 ```
+
+### Large barcodes arrive in several parts
+
+The scanner sends long barcodes as several Bluetooth notifications with no end marker, so the integration joins everything received until there is a 0.25 second pause. If a barcode is still split, enable debug logging and open an issue with the `Received ... bytes` lines, including their timestamps.
+
+Because of this, uploading stored scans in bulk (`%#TXMEM`) may join several barcodes into one scan.
 
 ### Battery not updating
 

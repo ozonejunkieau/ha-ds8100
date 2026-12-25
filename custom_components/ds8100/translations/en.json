@@ -1,0 +1,156 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DS8100 Scanner",
+        "description": "Enter the Bluetooth MAC address of your DS8100 scanner.",
+        "data": {
+          "address": "MAC Address",
+          "decode_prefix": "Decode scan type prefix",
+          "fire_ha_tag_events": "Fire HA tag events for NFC scans"
+        },
+        "data_description": {
+          "decode_prefix": "Strip UID:/COD: prefixes and add scan_type field to events",
+          "fire_ha_tag_events": "Trigger Home Assistant tag automations when NFC tags are scanned"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "DS8100 Scanner",
+        "description": "Do you want to set up {name}?",
+        "data": {
+          "decode_prefix": "Decode scan type prefix",
+          "fire_ha_tag_events": "Fire HA tag events for NFC scans"
+        },
+        "data_description": {
+          "decode_prefix": "Strip UID:/COD: prefixes and add scan_type field to events",
+          "fire_ha_tag_events": "Trigger Home Assistant tag automations when NFC tags are scanned"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Device is already configured",
+      "not_supported": "Device not supported"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DS8100 Scanner Options",
+        "data": {
+          "decode_prefix": "Decode scan type prefix",
+          "fire_ha_tag_events": "Fire HA tag events for NFC scans"
+        },
+        "data_description": {
+          "decode_prefix": "Strip UID:/COD: prefixes and add scan_type field to events",
+          "fire_ha_tag_events": "Trigger Home Assistant tag automations when NFC tags are scanned"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_scan": {
+        "name": "Last scan",
+        "state_attributes": {
+          "truncated": {
+            "name": "Truncated"
+          }
+        }
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      }
+    },
+    "select": {
+      "sleep_time": {
+        "name": "Sleep time"
+      },
+      "scan_mode": {
+        "name": "Scan mode"
+      },
+      "id_prefix": {
+        "name": "ID prefix"
+      }
+    }
+  },
+  "services": {
+    "beep": {
+      "name": "Beep",
+      "description": "Plays a beep pattern on the scanner.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The DS8100 scanner."
+        },
+        "pattern": {
+          "name": "Pattern",
+          "description": "The beep pattern to play."
+        }
+      }
+    },
+    "send_command": {
+      "name": "Send command",
+      "description": "Sends a raw command string to the scanner, for testing.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The DS8100 scanner."
+        },
+        "command": {
+          "name": "Command",
+          "description": "The command string. Framing and checksum are added automatically."
+        }
+      }
+    }
+  },
+  "selector": {
+    "beep_pattern": {
+      "options": {
+        "1_high_short": "1 High Short Beep",
+        "2_high_short": "2 High Short Beeps",
+        "3_high_short": "3 High Short Beeps",
+        "4_high_short": "4 High Short Beeps",
+        "5_high_short": "5 High Short Beeps",
+        "1_low_short": "1 Low Short Beep",
+        "2_low_short": "2 Low Short Beeps",
+        "3_low_short": "3 Low Short Beeps",
+        "4_low_short": "4 Low Short Beeps",
+        "5_low_short": "5 Low Short Beeps",
+        "1_high_long": "1 High Long Beep",
+        "2_high_long": "2 High Long Beeps",
+        "3_high_long": "3 High Long Beeps",
+        "4_high_long": "4 High Long Beeps",
+        "5_high_long": "5 High Long Beeps",
+        "1_low_long": "1 Low Long Beep",
+        "2_low_long": "2 Low Long Beeps",
+        "3_low_long": "3 Low Long Beeps",
+        "4_low_long": "4 Low Long Beeps",
+        "5_low_long": "5 Low Long Beeps",
+        "fast_warble": "Fast Warble",
+        "slow_warble": "Slow Warble",
+        "high_low": "High-Low",
+        "low_high": "Low-High",
+        "high_low_high": "High-Low-High",
+        "low_high_low": "Low-High-Low",
+        "high_high_low_low": "High-High-Low-Low"
+      }
+    }
+  },
+  "exceptions": {
+    "not_connected": {
+      "message": "The scanner is not connected."
+    },
+    "send_failed": {
+      "message": "Could not send the command to the scanner: {error}"
+    },
+    "device_not_found": {
+      "message": "No DS8100 scanner found for device {device_id}."
+    },
+    "entry_not_loaded": {
+      "message": "The DS8100 scanner is not set up or is disabled."
+    }
+  }
+}

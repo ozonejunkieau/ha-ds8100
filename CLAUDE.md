@@ -319,8 +319,7 @@ def package_command(cmd_string: str) -> bytes:
 | High Volume | `$BUZZ#1` | High beep volume |
 | Medium Volume | `$BUZZ#2` | Medium beep volume |
 | Low Volume | `$BUZZ#3` | Low beep volume |
-| Vibration Off | `$MOTO#0` | Disable vibration |
-| Vibration On | `$MOTO#1` | Enable vibration |
+| Vibration | `$MOTO#0` / `$MOTO#1` | Vendor sources conflict: Android/C# say 0=off, iOS/`commands.txt` say 0=on. Unconfirmed |
 | Custom Beep | `$BUZZ#Bn` | Custom beep (n=0-26, add 0x30 to get byte) |
 
 ### Power Management

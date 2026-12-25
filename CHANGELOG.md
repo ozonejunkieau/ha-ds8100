@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Scan Mode and ID Prefix configuration entities
+- `ds8100.send_command` action
+- Integration icon
+
+### Changed
+
+- Requires Home Assistant 2025.3 or later
+- Actions and settings raise an error when the scanner is not connected
+- Home Assistant tag events use the scanner's device ID instead of its Bluetooth
+  address
+- Connection problems are logged once instead of on every attempt
+
+### Fixed
+
+- Opening the integration options failed on Home Assistant 2025.12 and later
+- Form labels, action descriptions and other text were missing
+- Barcodes starting with text such as `$`, `%` or `OK` were silently dropped
+- Entities now show as unavailable as soon as the scanner disconnects
+
+- Large barcodes (e.g. big QR codes) no longer arrive as several separate scans
+- Scans over 255 characters no longer make the Last Scan sensor `unknown`; the
+  state is shortened and the event carries the full data
+
 ## [0.1.0] - 2025-12-20
 
 ### Added
