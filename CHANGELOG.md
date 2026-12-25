@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ds8100.beep` now makes the scanner beep
 - Opening the integration options failed on Home Assistant 2025.12 and later
 - Form labels, action descriptions and other text were missing
 - Barcodes starting with text such as `$`, `%` or `OK` were silently dropped

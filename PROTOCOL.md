@@ -59,7 +59,7 @@ Commands are sent as packaged bytes with the following structure (identical for 
 | CHECKSUM | 2 bytes | 16-bit weighted checksum (big-endian) |
 | ETX | `0x03` | End byte |
 
-**Note**: Netum's C# and iOS code writes commands with response. The iOS app also sends them as plain text, without this packet format.
+**Note**: Write commands with response, as Netum's C# and iOS code does. Beeps have only been confirmed working on a device this way. The iOS app also sends them as plain text, without this packet format.
 
 ## Checksum Algorithm
 
