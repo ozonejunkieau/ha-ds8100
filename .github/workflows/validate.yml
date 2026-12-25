@@ -2,24 +2,58 @@ name: Validate
 
 on:
   push:
+    branches: ["**"] # tags are handled by release.yml
   pull_request:
+  schedule:
+    - cron: "0 3 * * 1" # catch breakage from new Home Assistant versions
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   hassfest:
+    name: Home Assistant validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: home-assistant/actions/hassfest@master
 
-  tests:
+  hacs:
+    name: HACS validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: hacs/action@main
         with:
-          python-version: "3.14"
-      - run: tests/install_requirements.sh
+          category: integration
+          ignore: topics # only needed for the default HACS store
+
+  versions:
+    name: Version numbers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/check_version.py
+
+  tests:
+    name: Tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: latest Home Assistant
+            python: "3.14"
+            plugin: ""
+          # Installs Home Assistant 2025.3.4. Update with hacs.json.
+          - name: oldest supported
+            python: "3.13"
+            plugin: "0.13.225"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: tests/install_requirements.sh ${{ matrix.plugin }}
       - run: python -m pytest

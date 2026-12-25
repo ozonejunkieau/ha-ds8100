@@ -110,6 +110,29 @@ This will show:
 - Test on actual hardware if possible
 - Be patient - maintainers may have limited time
 
+## Versions and Releases
+
+Versions follow [Semantic Versioning](https://semver.org/): breaking changes raise the major version, new features the minor, fixes the patch. While the version is below 1.0.0, breaking changes raise the minor version instead.
+
+Turn on the release check once per clone. It stops you pushing a release tag that doesn't match the files:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+To release, for example, 1.2.3:
+
+1. Set `version` in `custom_components/ds8100/manifest.json` to `1.2.3`
+2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [1.2.3] - YYYY-MM-DD`
+3. Commit, then check it with `scripts/check_version.py --tag v1.2.3`
+4. Push `main`, then tag and push the tag:
+   ```bash
+   git tag v1.2.3
+   git push origin v1.2.3
+   ```
+
+GitHub then repeats the check, runs all validation, and publishes the release with the changelog notes. Don't create the release on the GitHub website, as that publishes it before the checks run.
+
 ## Questions?
 
 Open a discussion or issue if you have questions about contributing.

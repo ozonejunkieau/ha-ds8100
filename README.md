@@ -1,5 +1,7 @@
 # Netum DS8100 Scanner - Home Assistant Integration
 
+[![Validate](https://github.com/ozonejunkieau/ha-ds8100/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/ozonejunkieau/ha-ds8100/actions/workflows/validate.yml)
+[![Version](https://img.shields.io/github/manifest-json/v/ozonejunkieau/ha-ds8100?filename=custom_components%2Fds8100%2Fmanifest.json&label=version)](CHANGELOG.md)
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 

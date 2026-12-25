@@ -1,0 +1,38 @@
+name: Release
+
+# Pushing a tag such as v1.2.3 publishes a GitHub release, but only if the
+# versions match and all validation passes.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Tag matches files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/check_version.py --tag "$GITHUB_REF_NAME"
+
+  validate:
+    needs: versions
+    uses: ./.github/workflows/validate.yml
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish release
+        run: |
+          python3 scripts/check_version.py --notes > "$RUNNER_TEMP/notes.md"
+          case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag $prerelease \
+            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

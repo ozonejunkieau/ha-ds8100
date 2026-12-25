@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Connected binary sensor
 - Repair notice when tag events are enabled but the scanner sends no ID prefix
 - `framed` option on `ds8100.send_command`
-- Automated tests
+- Automated tests, validation and release checks
 - Scan Mode and ID Prefix configuration entities, remembered across restarts
 - `ds8100.send_command` action
 - Integration icon
