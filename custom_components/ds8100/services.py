@@ -4,7 +4,7 @@ from __future__ import annotations
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_DEVICE_ID
+from homeassistant.const import CONF_ADDRESS, CONF_DEVICE_ID
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
@@ -44,9 +44,8 @@ def _async_get_coordinator(call: ServiceCall) -> DS8100Coordinator:
     """Return the coordinator for the device an action targets."""
     device_id = call.data[CONF_DEVICE_ID]
     device = dr.async_get(call.hass).async_get(device_id)
-    for entry_id in device.config_entries if device else ():
-        entry = call.hass.config_entries.async_get_entry(entry_id)
-        if entry is None or entry.domain != DOMAIN:
+    for entry in call.hass.config_entries.async_entries(DOMAIN) if device else ():
+        if (DOMAIN, entry.data[CONF_ADDRESS]) not in device.identifiers:
             continue
         if entry.state is not ConfigEntryState.LOADED:
             raise ServiceValidationError(
